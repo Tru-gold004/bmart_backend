@@ -7,6 +7,7 @@ import db from "./config/database.js";
 import authRoutes from "./routes/authRoutes.js";
 import shopRoutes from "./routes/shopRoutes.js";
 import productRoutes from "./routes/productRoutes.js";
+import cartRoutes from './routes/cartRoutes.js';
 
 dotenv.config();
 
@@ -42,6 +43,7 @@ app.use(express.urlencoded({ extended: true }));
 app.use("/api/auth", authRoutes);
 app.use("/api/auth", shopRoutes);
 app.use("/api/auth", productRoutes);
+app.use('/api/auth/cart', cartRoutes);
 
 app.get("/", (req, res) => {
   res.status(200).json({

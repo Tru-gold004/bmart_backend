@@ -41,3 +41,15 @@ export const sellerOnly = (req, res, next) => {
 
   next();
 };
+
+// BUYER ONLY
+export const buyerOnly = (req, res, next) => {
+  if (req.user?.role !== 'buyer') {
+    return res.status(403).json({
+      success: false,
+      message: 'Only buyers can access the shopping cart.'
+    });
+  }
+
+  next();
+};
