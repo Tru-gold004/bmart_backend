@@ -1,3 +1,4 @@
+
 import express from 'express';
 
 import {
@@ -7,6 +8,7 @@ import {
   updateProduct,
   deleteProduct,
   toggleProductAvailability,
+  getMarketplaceProducts,
 } from '../controllers/productController.js';
 
 import upload from '../middleware/uploadMiddleware.js';
@@ -18,19 +20,13 @@ import {
 
 const router = express.Router();
 
-router.get(
-  '/products',
-  verifyToken,
-  sellerOnly,
-  getProducts
-);
+// PUBLIC MARKETPLACE PRODUCTS
+router.get('/products/marketplace', getMarketplaceProducts);
 
-router.get(
-  '/products/:id',
-  verifyToken,
-  sellerOnly,
-  getProduct
-);
+// SELLER PRODUCTS
+router.get('/products', verifyToken, sellerOnly, getProducts);
+
+router.get('/products/:id', verifyToken, sellerOnly, getProduct);
 
 router.post(
   '/products',
@@ -48,12 +44,7 @@ router.put(
   updateProduct
 );
 
-router.delete(
-  '/products/:id',
-  verifyToken,
-  sellerOnly,
-  deleteProduct
-);
+router.delete('/products/:id', verifyToken, sellerOnly, deleteProduct);
 
 router.patch(
   '/products/:id/availability',

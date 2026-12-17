@@ -392,3 +392,55 @@ export const toggleProductAvailability = async (req, res) => {
     });
   }
 };
+
+
+
+// GET ALL PUBLIC MARKETPLACE PRODUCTS
+// Optional category filter: ?category=Home%20Decor
+
+export const getMarketplaceProducts = async (req, res) => {
+  try {
+    const { category } = req.query;
+
+    let sql = `
+      SELECT
+        id,
+        seller_id,
+        name,
+        category,
+        description,
+        price,
+        stock,
+        available,
+        image,
+        created_at
+      FROM products
+      WHERE available = 1
+      AND stock > 0
+    `;
+
+    const params = [];
+
+    if (category && category.trim()) {
+      sql += ` AND category = ?`;
+      params.push(category.trim());
+    }
+
+    sql += ` ORDER BY created_at DESC`;
+
+    const [products] = await db.query(sql, params);
+
+    return res.status(200).json({
+      success: true,
+      count: products.length,
+      products,
+    });
+  } catch (error) {
+    console.error('Get marketplace products error:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to fetch marketplace products.',
+    });
+  }
+};
