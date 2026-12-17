@@ -3,7 +3,56 @@ import db from '../config/database.js';
 import cloudinary from '../config/cloudinary.js';
 import { Readable } from 'stream';
 
+// ==========================================
+// CLOUDINARY IMAGE UPLOAD HELPER
+// ==========================================
+
+const uploadImage = async (file) => {
+  return new Promise((resolve, reject) => {
+    const uploadStream = cloudinary.uploader.upload_stream(
+      {
+        folder: 'bmart/products',
+        resource_type: 'image',
+      },
+      (error, result) => {
+        if (error) return reject(error);
+        resolve({
+          url: result.secure_url,
+          publicId: result.public_id,
+        });
+      }
+    );
+
+    Readable.from(file.buffer).pipe(uploadStream);
+  });
+};
+
+// ==========================================
+// CLOUDINARY IMAGE DELETE HELPER
+// ==========================================
+
+const deleteCloudinaryImage = async (imageUrl) => {
+  if (!imageUrl) return;
+
+  try {
+    const uploadPart = imageUrl.split('/upload/')[1];
+
+    if (!uploadPart) return;
+
+    const publicId = uploadPart
+      .replace(/^v\d+\//, '')
+      .replace(/\.[^/.]+$/, '');
+
+    await cloudinary.uploader.destroy(publicId);
+  } catch (error) {
+    console.error('Cloudinary deletion error:', error.message);
+  }
+};
+
+// ==========================================
 // CREATE PRODUCT
+// ==========================================
+
 export const createProduct = async (req, res) => {
   try {
     const {
@@ -17,8 +66,12 @@ export const createProduct = async (req, res) => {
 
     const sellerId = req.user.id;
 
-    // VALIDATE REQUIRED FIELDS
-    if (!name?.trim() || !category || price === undefined || stock === undefined) {
+    if (
+      !name?.trim() ||
+      !category ||
+      price === undefined ||
+      stock === undefined
+    ) {
       return res.status(400).json({
         success: false,
         message: 'Name, category, price and stock are required.',
@@ -42,25 +95,16 @@ export const createProduct = async (req, res) => {
 
     let imageUrl = null;
 
-    // UPLOAD IMAGE TO CLOUDINARY
     if (req.file) {
-      imageUrl = await new Promise((resolve, reject) => {
-        const uploadStream = cloudinary.uploader.upload_stream(
-          {
-            folder: 'bmart/products',
-            resource_type: 'image',
-          },
-          (error, result) => {
-            if (error) return reject(error);
-            resolve(result.secure_url);
-          }
-        );
-
-        Readable.from(req.file.buffer).pipe(uploadStream);
-      });
+      const uploadedImage = await uploadImage(req.file);
+      imageUrl = uploadedImage.url;
     }
 
-    // SAVE PRODUCT TO TIDB
+    const isAvailable =
+      available === undefined
+        ? true
+        : available === 'true' || available === true;
+
     const [result] = await db.query(
       `INSERT INTO products
       (seller_id, name, category, description, price, stock, available, image)
@@ -72,7 +116,7 @@ export const createProduct = async (req, res) => {
         description || null,
         numPrice,
         numStock,
-        available === undefined ? true : available === 'true' || available === true,
+        isAvailable,
         imageUrl,
       ]
     );
@@ -88,7 +132,7 @@ export const createProduct = async (req, res) => {
         description: description || '',
         price: numPrice,
         stock: numStock,
-        available: available === undefined ? true : available === 'true' || available === true,
+        available: isAvailable,
         image: imageUrl,
       },
     });
@@ -103,11 +147,10 @@ export const createProduct = async (req, res) => {
   }
 };
 
+// ==========================================
+// GET ALL PRODUCTS BELONGING TO SELLER
+// ==========================================
 
-
-
-
-// GET ALL PRODUCTS BELONGING TO LOGGED-IN SELLER
 export const getProducts = async (req, res) => {
   try {
     const sellerId = req.user.id;
@@ -119,21 +162,25 @@ export const getProducts = async (req, res) => {
       [sellerId]
     );
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       products,
     });
+
   } catch (error) {
     console.error('Get products error:', error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: 'Unable to fetch products.',
     });
   }
 };
 
-// GET ONE PRODUCT
+// ==========================================
+// GET ONE SELLER PRODUCT
+// ==========================================
+
 export const getProduct = async (req, res) => {
   try {
     const sellerId = req.user.id;
@@ -153,21 +200,25 @@ export const getProduct = async (req, res) => {
       });
     }
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       product: products[0],
     });
+
   } catch (error) {
     console.error('Get product error:', error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: 'Unable to fetch product.',
     });
   }
 };
 
+// ==========================================
 // UPDATE PRODUCT
+// ==========================================
+
 export const updateProduct = async (req, res) => {
   try {
     const sellerId = req.user.id;
@@ -225,27 +276,14 @@ export const updateProduct = async (req, res) => {
 
     let imageUrl = existing[0].image;
 
-    // UPLOAD NEW IMAGE IF SELECTED
     if (req.file) {
-      imageUrl = await new Promise((resolve, reject) => {
-        const stream = cloudinary.uploader.upload_stream(
-          {
-            folder: 'bmart/products',
-            resource_type: 'image',
-          },
-          (error, result) => {
-            if (error) return reject(error);
-            resolve(result.secure_url);
-          }
-        );
-
-        Readable.from(req.file.buffer).pipe(stream);
-      });
+      const uploadedImage = await uploadImage(req.file);
+      imageUrl = uploadedImage.url;
     }
 
     const isAvailable =
       available === undefined
-        ? existing[0].available
+        ? Boolean(existing[0].available)
         : available === 'true' || available === true;
 
     await db.query(
@@ -271,7 +309,11 @@ export const updateProduct = async (req, res) => {
       ]
     );
 
-    res.status(200).json({
+    if (req.file && existing[0].image) {
+      await deleteCloudinaryImage(existing[0].image);
+    }
+
+    return res.status(200).json({
       success: true,
       message: 'Product updated successfully.',
     });
@@ -279,14 +321,17 @@ export const updateProduct = async (req, res) => {
   } catch (error) {
     console.error('Update product error:', error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: 'Unable to update product.',
     });
   }
 };
 
+// ==========================================
 // DELETE PRODUCT
+// ==========================================
+
 export const deleteProduct = async (req, res) => {
   try {
     const sellerId = req.user.id;
@@ -312,28 +357,9 @@ export const deleteProduct = async (req, res) => {
       [id, sellerId]
     );
 
-    // REMOVE IMAGE FROM CLOUDINARY
-    if (products[0].image) {
-      try {
-        const imageUrl = products[0].image;
-        const uploadPart = imageUrl.split('/upload/')[1];
+    await deleteCloudinaryImage(products[0].image);
 
-        if (uploadPart) {
-          const publicId = uploadPart
-            .replace(/^v\d+\//, '')
-            .replace(/\.[^/.]+$/, '');
-
-          await cloudinary.uploader.destroy(publicId);
-        }
-      } catch (imageError) {
-        console.error(
-          'Cloudinary image deletion error:',
-          imageError.message
-        );
-      }
-    }
-
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: 'Product deleted successfully.',
     });
@@ -341,14 +367,17 @@ export const deleteProduct = async (req, res) => {
   } catch (error) {
     console.error('Delete product error:', error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: 'Unable to delete product.',
     });
   }
 };
 
+// ==========================================
 // TOGGLE PRODUCT AVAILABILITY
+// ==========================================
+
 export const toggleProductAvailability = async (req, res) => {
   try {
     const sellerId = req.user.id;
@@ -377,7 +406,7 @@ export const toggleProductAvailability = async (req, res) => {
       [newAvailability, id, sellerId]
     );
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: 'Product availability updated.',
       available: newAvailability,
@@ -386,17 +415,17 @@ export const toggleProductAvailability = async (req, res) => {
   } catch (error) {
     console.error('Toggle availability error:', error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: 'Unable to update product availability.',
     });
   }
 };
 
-
-
-// GET ALL PUBLIC MARKETPLACE PRODUCTS
-// Optional category filter: ?category=Home%20Decor
+// ==========================================
+// PUBLIC MARKETPLACE PRODUCTS
+// ALL PRODUCTS OR FILTER BY CATEGORY
+// ==========================================
 
 export const getMarketplaceProducts = async (req, res) => {
   try {
@@ -435,6 +464,7 @@ export const getMarketplaceProducts = async (req, res) => {
       count: products.length,
       products,
     });
+
   } catch (error) {
     console.error('Get marketplace products error:', error);
 
